@@ -62,7 +62,7 @@ struct ContentView: View {
             }
             .fileImporter(
                 isPresented: $showImporter,
-                allowedContentTypes: [.stl, .data],
+                allowedContentTypes: [.item],
                 allowsMultipleSelection: false
             ) { result in
                 handleImport(result)
@@ -132,7 +132,7 @@ struct ContentView: View {
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 
         do {
-            let data = try Data(contentsOf: url)
+            let data = try readCoordinated(url: url)
             let mesh = try STLParser.parse(data: data)
             let bb = mesh.boundingBox
             let newScene = SceneBuilder.makeScene(from: mesh, color: UIColor(modelColor))
@@ -143,6 +143,18 @@ struct ContentView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Чтение через NSFileCoordinator: нужно для файлов из iCloud Drive и сторонних провайдеров.
+    private func readCoordinated(url: URL) throws -> Data {
+        var coordinationError: NSError?
+        var result: Result<Data, Error>?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
+            result = Result { try Data(contentsOf: readURL) }
+        }
+        if let coordinationError { throw coordinationError }
+        guard let result else { throw STLError.invalidFile }
+        return try result.get()
     }
 
     private func applyColor(_ color: Color) {
